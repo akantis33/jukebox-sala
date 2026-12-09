@@ -1,0 +1,1608 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Jukebox Sala Pública</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+      /* Jukebox Sala is a night-time living-room app: one warm dark theme,
+         like a hi-fi receiver glowing in the corner of the room. */
+      :root {
+        color-scheme: dark;
+        --bg: #14100c;
+        --surface: #1f1a14;
+        --surface-2: #2a231b;
+        --text: #f3ead9;
+        --dim: #b3a68d;
+        --border: #3a3126;
+        --accent: #f5b83d;
+        --accent-ink: #241a05;
+        --danger: #e5484d;
+        --ok: #9db38a;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-size: 16px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-display { font-family: "Bricolage Grotesque", system-ui, sans-serif; }
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+      button { font: inherit; cursor: pointer; }
+      button:disabled { cursor: default; }
+      a { color: inherit; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      img { display: block; }
+
+      /* Equalizer bars (now-playing indicator) */
+      @keyframes eq-bounce { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+      .eq { display: inline-flex; height: 16px; align-items: flex-end; gap: 3px; }
+      .eq i { width: 3px; height: 100%; background: var(--accent); transform-origin: bottom; animation: eq-bounce 0.9s ease-in-out infinite; }
+      .eq i:nth-child(2) { animation-delay: 0.18s; }
+      .eq i:nth-child(3) { animation-delay: 0.36s; }
+      .eq.paused i { animation-play-state: paused; }
+      @media (prefers-reduced-motion: reduce) { .eq i { animation: none; } }
+      @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+      .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--danger); animation: pulse-dot 1.6s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+
+      /* ---------- shared pieces ---------- */
+      .wrap { max-width: 1440px; margin: 0 auto; padding: 20px 16px 40px; }
+      @media (min-width: 1024px) { .wrap { padding: 20px 32px 48px; } }
+      .dim { color: var(--dim); }
+      .danger-text { color: var(--danger); }
+      .ok-text { color: var(--ok); }
+      .conn-note { margin: 0 0 12px; font-size: 14px; color: var(--danger); }
+      .conn-note:empty { display: none; }
+
+      .thumb { flex-shrink: 0; border-radius: 10px; object-fit: cover; background: var(--surface-2); }
+      .thumb-fallback { display: flex; align-items: center; justify-content: center; color: var(--dim); }
+      .thumb-fallback svg { width: 24px; height: 24px; }
+
+      /* Search panel */
+      .search-form { display: flex; gap: 8px; }
+      .search-field { position: relative; flex: 1; min-width: 0; }
+      .search-field svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; color: var(--dim); pointer-events: none; }
+      .search-field input {
+        width: 100%; border-radius: 16px; border: 1px solid var(--border);
+        background: var(--surface); color: var(--text); padding: 0 12px 0 44px;
+        min-height: 48px; font-size: 16px;
+      }
+      .search-field input::placeholder { color: var(--dim); }
+      .search-field input:focus { border-color: var(--accent); outline: none; }
+      .search-panel.big .search-field svg { width: 24px; height: 24px; left: 14px; }
+      .search-panel.big .search-field input { min-height: 56px; font-size: 18px; padding-left: 48px; border-radius: 18px; }
+      .btn-accent {
+        flex-shrink: 0; border: none; border-radius: 16px; background: var(--accent);
+        color: var(--accent-ink); font-weight: 700; padding: 0 20px; min-height: 48px; font-size: 16px;
+      }
+      .btn-accent:disabled { opacity: 0.6; }
+      .search-panel.big .btn-accent { min-height: 56px; padding: 0 24px; font-size: 18px; border-radius: 18px; }
+      .form-error { margin: 8px 0 0; font-size: 14px; color: var(--danger); }
+      .results { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+      .result-card {
+        display: flex; align-items: center; gap: 12px; border: 1px solid var(--border);
+        background: var(--surface); border-radius: 16px; padding: 10px;
+      }
+      .result-card .meta { min-width: 0; flex: 1; }
+      .result-card .t { font-weight: 600; line-height: 1.35; font-size: 15px; overflow-wrap: anywhere; }
+      .search-panel.big .result-card .t { font-size: 16px; }
+      .result-card .s { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .btn-add {
+        flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; border: none;
+        border-radius: 999px; background: var(--accent); color: var(--accent-ink);
+        font-weight: 700; padding: 0 16px; min-height: 44px; font-size: 15px;
+      }
+      .btn-add svg { width: 20px; height: 20px; }
+      .btn-add:disabled { opacity: 0.6; }
+      .added-chip {
+        flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px;
+        color: var(--ok); font-weight: 700; padding: 0 12px; min-height: 44px; font-size: 15px;
+      }
+      .added-chip svg { width: 20px; height: 20px; }
+
+      /* ---------- host (sala) ---------- */
+      .guest-bar {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+        border: 1px solid var(--border); background: var(--surface);
+        border-radius: 24px; padding: 12px 16px; margin-bottom: 20px;
+      }
+      .guest-bar .icon { width: 24px; height: 24px; color: var(--accent); flex-shrink: 0; }
+      .guest-bar p { margin: 0; font-size: 14px; color: var(--dim); flex: 1; min-width: 220px; }
+      .guest-bar p strong { color: var(--text); }
+      .guest-bar code {
+        background: var(--surface-2); border-radius: 6px; padding: 2px 6px;
+        font-weight: 700; color: var(--accent); font-family: ui-monospace, monospace; font-size: 13px;
+      }
+      .chip-link, .chip-here {
+        display: inline-flex; align-items: center; gap: 8px; border-radius: 999px;
+        padding: 0 16px; min-height: 44px; font-weight: 600; font-size: 15px; text-decoration: none;
+      }
+      .chip-link { border: 1px solid var(--border); color: var(--text); }
+      .chip-link:hover { border-color: var(--accent); }
+      .chip-here { background: var(--accent); color: var(--accent-ink); }
+      .chip-link svg, .chip-here svg { width: 20px; height: 20px; }
+
+      /* QR + guest-key controls inside the host's guest bar */
+      .qr-box {
+        background: #fff; border-radius: 16px; padding: 10px;
+        width: 152px; height: 152px; flex-shrink: 0;
+        display: flex; align-items: center; justify-content: center;
+      }
+      .qr-box img, .qr-box canvas { display: block; }
+      .qr-fallback { color: #241a05; font-size: 12px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+      .guest-bar .bar-text { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 10px; }
+      .guest-bar .bar-text p { flex: none; min-width: 0; }
+      .pin-assign { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .pin-assign input {
+        width: 112px; min-height: 44px; border-radius: 12px; border: 1px solid var(--border);
+        background: var(--surface-2); color: var(--text); padding: 0 12px;
+        font-size: 18px; font-weight: 700; letter-spacing: 0.25em; text-align: center;
+      }
+      .pin-assign input::placeholder { color: var(--dim); letter-spacing: 0.25em; }
+      .pin-assign input:focus { border-color: var(--accent); outline: none; }
+      .btn-assign {
+        border: none; border-radius: 12px; background: var(--accent); color: var(--accent-ink);
+        font-weight: 700; padding: 0 16px; min-height: 44px; font-size: 15px;
+      }
+      .btn-assign:disabled { opacity: 0.6; }
+      .pin-assign-msg { margin: 0; font-size: 14px; }
+      .pin-assign-msg:empty { display: none; }
+
+      .host-grid { display: grid; gap: 32px; }
+      @media (min-width: 1024px) { .host-grid { grid-template-columns: minmax(0, 1fr) 400px; } }
+      .host-main { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+
+      .player-box { position: relative; overflow: hidden; border-radius: 24px; background: #000; box-shadow: 0 24px 60px rgba(0,0,0,0.5); }
+      .player-ratio { aspect-ratio: 16 / 9; width: 100%; position: relative; }
+      #ytMount, #ytMount iframe { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .player-overlay {
+        position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 14px; text-align: center; padding: 24px; background: var(--surface);
+      }
+
+      .player-overlay .big-note { display: block; width: 56px; height: 56px; color: var(--accent); }
+      .player-overlay .big-note svg { width: 100%; height: 100%; }
+      .player-overlay .t { font-size: 26px; font-weight: 700; line-height: 1.25; max-width: 560px; overflow-wrap: anywhere; }
+      .player-overlay .s { color: var(--dim); max-width: 460px; margin: 0; }
+      .control-bar {
+        position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        padding: 40px 16px 12px;
+        background: linear-gradient(to top, rgba(0,0,0,0.88), rgba(0,0,0,0.5) 55%, transparent);
+      }
+      .ctl {
+        display: flex; align-items: center; justify-content: center; width: 48px; height: 48px;
+        border: none; border-radius: 999px; background: rgba(255,255,255,0.12); color: #fff;
+        backdrop-filter: blur(6px); transition: background 0.15s ease;
+      }
+      .ctl:hover { background: rgba(255,255,255,0.22); }
+      .ctl:disabled { opacity: 0.35; }
+      .ctl svg { width: 24px; height: 24px; }
+      .ctl-main { width: 64px; height: 64px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+      .ctl-main:hover { background: var(--accent); filter: brightness(1.08); }
+      .ctl-main svg { width: 32px; height: 32px; }
+      .ctl-sep { width: 1px; height: 32px; background: rgba(255,255,255,0.22); margin: 0 2px; }
+      @media (max-width: 480px) { .ctl-sep { display: none; } }
+
+      .now-info { margin-top: 16px; display: flex; gap: 12px; align-items: flex-start; padding: 0 4px; }
+      .now-tag { margin-top: 6px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
+      .now-info h2 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+      .now-info .meta { margin: 2px 0 0; color: var(--dim); }
+      .tip { margin: 8px 4px 0; font-size: 14px; color: var(--dim); }
+
+      .section-title { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; margin: 0 0 12px; }
+      .section-title svg { width: 20px; height: 20px; color: var(--accent); }
+
+      /* Queue panel */
+      .queue-panel {
+        border: 1px solid var(--border); background: var(--surface); border-radius: 24px;
+        padding: 16px; display: flex; flex-direction: column; min-width: 0;
+      }
+      .queue-panel h3 { display: flex; align-items: center; gap: 8px; font-size: 20px; margin: 0; font-weight: 700; }
+      .queue-panel h3 svg { width: 24px; height: 24px; color: var(--accent); }
+      .count-badge { margin-left: auto; background: var(--surface-2); color: var(--dim); border-radius: 999px; padding: 4px 12px; font-size: 14px; font-weight: 600; }
+      .queue-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+      .queue-item { display: flex; align-items: center; gap: 12px; background: var(--surface-2); border-radius: 16px; padding: 10px; }
+      .queue-item .num { width: 24px; flex-shrink: 0; text-align: center; font-size: 18px; font-weight: 700; color: var(--dim); }
+      .queue-item .meta { min-width: 0; flex: 1; }
+      .queue-item .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .queue-item .s, .hist-item .s { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+      .icon-btn {
+        display: flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+        flex-shrink: 0; border: none; border-radius: 999px; background: rgba(255,255,255,0.06); color: var(--text);
+      }
+      .icon-btn svg { width: 20px; height: 20px; }
+      .icon-btn.play-now { background: var(--accent); color: var(--accent-ink); }
+      .icon-btn.remove { color: var(--danger); }
+      .icon-btn.remove:hover { background: var(--danger); color: #fff; }
+      .hist-head { margin-top: 24px; display: flex; align-items: center; justify-content: space-between; }
+      .hist-head h4 { margin: 0; font-size: 16px; color: var(--dim); }
+      .btn-clean { display: inline-flex; align-items: center; gap: 6px; border: none; background: none; color: var(--dim); font-weight: 600; font-size: 14px; border-radius: 999px; padding: 0 12px; min-height: 36px; }
+      .btn-clean:hover { color: var(--text); }
+      .btn-clean svg { width: 16px; height: 16px; }
+      .hist-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; opacity: 0.72; }
+      .hist-item { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 16px; }
+      .hist-item .meta { min-width: 0; flex: 1; }
+      .hist-item .t { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+      .btn-clear-all {
+        margin-top: auto; width: 100%; min-height: 44px; border-radius: 16px; font-weight: 600;
+        border: 1px solid var(--border); background: none; color: var(--dim);
+      }
+      .btn-clear-all:hover { color: var(--text); }
+      .btn-clear-all.confirm { background: var(--danger); border-color: var(--danger); color: #fff; }
+      .btn-cancel-clear { margin-top: 8px; width: 100%; min-height: 40px; border: none; background: none; color: var(--dim); font-weight: 600; font-size: 14px; }
+      .queue-foot { padding-top: 24px; margin-top: auto; }
+
+      /* ---------- guest (invitados) ---------- */
+      .guest-wrap { max-width: 576px; margin: 0 auto; padding: 20px 16px 150px; }
+      .guest-wrap h2 { font-size: 30px; line-height: 1.2; font-weight: 800; margin: 0; }
+      .guest-wrap .lede { margin: 6px 0 0; color: var(--dim); }
+      .field-label { display: block; margin: 20px 0 6px; font-size: 14px; font-weight: 600; color: var(--dim); }
+      .text-input {
+        width: 100%; min-height: 48px; border-radius: 16px; border: 1px solid var(--border);
+        background: var(--surface); color: var(--text); padding: 0 16px; font-size: 16px; margin-bottom: 20px;
+      }
+      .text-input::placeholder { color: var(--dim); }
+      .text-input:focus { border-color: var(--accent); outline: none; }
+      .guest-next { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+      .guest-next .queue-item { background: var(--surface); border: 1px solid var(--border); }
+      .now-bar {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+        border-top: 1px solid var(--border); background: rgba(31, 26, 20, 0.96);
+        backdrop-filter: blur(8px); padding-bottom: env(safe-area-inset-bottom);
+      }
+      .now-bar-inner { max-width: 576px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+      .now-bar .tag { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin: 0; }
+      .now-bar .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+      .now-bar .s { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+      .now-bar .meta { min-width: 0; flex: 1; }
+      .now-bar > .now-bar-inner > svg { width: 32px; height: 32px; color: var(--accent); flex-shrink: 0; }
+
+      /* PIN gate */
+      .pin-wrap { max-width: 576px; margin: 0 auto; padding: 40px 16px 64px; }
+      .pin-wrap > svg { width: 48px; height: 48px; color: var(--accent); }
+      .pin-wrap h2 { font-size: 30px; line-height: 1.2; font-weight: 800; margin: 16px 0 0; }
+      .pin-wrap .lede { margin: 8px 0 0; color: var(--dim); }
+      .pin-form { margin-top: 24px; display: flex; flex-direction: column; gap: 12px; }
+      .pin-input {
+        min-height: 56px; width: 100%; border-radius: 16px; border: 1px solid var(--border);
+        background: var(--surface); color: var(--text); padding: 0 16px;
+        text-align: center; font-size: 24px; font-weight: 700; letter-spacing: 0.3em;
+      }
+      .pin-input::placeholder { font-size: 16px; font-weight: 400; letter-spacing: normal; color: var(--dim); }
+      .pin-input:focus { border-color: var(--accent); outline: none; }
+      .pin-submit { min-height: 56px; border: none; border-radius: 16px; background: var(--accent); color: var(--accent-ink); font-size: 18px; font-weight: 700; }
+      .pin-submit:disabled { opacity: 0.6; }
+      .sala-status { margin: 12px 0 0; font-size: 14px; color: var(--dim); text-align: center; min-height: 21px; }
+      .sala-status:empty { display: none; }
+      .sala-resend { margin-top: 10px; width: 100%; min-height: 48px; border: 1px solid var(--border); background: none; color: var(--text); border-radius: 16px; font-weight: 600; font-size: 15px; }
+      .sala-resend:disabled { opacity: 0.6; }
+
+      /* Narrow screens: the control bar sits below the video instead of
+         floating over it, so it can never cover the overlay messages.
+         Kept last so it wins over the base .control-bar rule. */
+      @media (max-width: 640px) {
+        .control-bar { position: static; background: #000; padding: 10px 12px; }
+        .player-overlay { gap: 8px; padding: 16px; }
+        .player-overlay .t { font-size: 20px; }
+        .player-overlay .s { font-size: 13px; }
+        .player-overlay .big-note { width: 40px; height: 40px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="app"></main>
+    <noscript>
+      <p style="padding: 24px">Esta página necesita JavaScript para buscar canciones y reproducir la fila.</p>
+    </noscript>
+    <script>
+      (function () {
+        "use strict";
+
+        // ------------------------------------------------------------------
+        // Configuration. The queues live in a free cloud database: a
+        // Supabase project (jukebox-sala) with a table
+        // (public.jukebox_queue) whose jsonb column "doc" holds one
+        // queue document per row.
+        //
+        // Every sala (room) has its OWN row, so no copy of this page can
+        // see or touch another sala's list. The first time the sala view
+        // opens on a computer, that computer invents a random room code
+        // and keeps it in its own local storage; its queue lives in the
+        // row whose id is derived from that code, and the guest QR/link
+        // carries the code, so guests land in that same sala. The same
+        // page opened on any other computer invents a different code and
+        // starts from its own empty row — it never reads the row above.
+        // ------------------------------------------------------------------
+        var SB_BASE = "https://witeuuoozgsdfasuwmom.supabase.co/rest/v1/jukebox_queue";
+        var SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndpdGV1dW9vemdzZGZhc3V3bW9tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2ODQ2MDksImV4cCI6MjExMjI2MDYwOX0.tAc1s9DL2t2oZgGx-0DB4BHPbAUAaCq_kxRs1uD_wdo";
+        var GUEST_PIN = "0000";
+        var SALA_LOGIN_URL = "https://witeuuoozgsdfasuwmom.supabase.co/functions/v1/sala-login";
+        var SALA_AUTH_KEY = "jukebox-sala-auth";
+        var ROOM_CODE_KEY = "jukebox-codigo-sala";
+        var GUEST_ROOM_KEY = "jukebox-sala-invitado";
+        var POLL_MS = 3000;
+        var DOC_TIMEOUT_MS = 15000;
+        var SEARCH_TIMEOUT_MS = 20000;
+
+        // ------------------------------------------------------------------
+        // Small utilities
+        // ------------------------------------------------------------------
+        function $(sel, root) { return (root || document).querySelector(sel); }
+        function esc(s) {
+          return String(s == null ? "" : s)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+        }
+        function clone(o) { return JSON.parse(JSON.stringify(o)); }
+        function uid() {
+          return "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        }
+        function thumbUrl(videoId) { return "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg"; }
+        function lsGet(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+        function lsSet(key, val) { try { window.localStorage.setItem(key, val); } catch (e) { /* private mode */ } }
+
+        // ------------------------------------------------------------------
+        // Room identity. A room code is 12 characters from an alphabet
+        // without look-alikes (no 0/O, 1/l/I), generated once per
+        // computer and kept in that computer's local storage. The
+        // database row id is a deterministic hash of the code, always in
+        // [2, 2147483647] (the id column is a 32-bit integer), so it can
+        // never collide with the old shared row (id=1).
+        // ------------------------------------------------------------------
+        var ROOM_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+        function validRoomCode(code) {
+          return typeof code === "string" && /^[a-z2-9]{12}$/.test(code) &&
+            code.split("").every(function (c) { return ROOM_ALPHABET.indexOf(c) >= 0; });
+        }
+        function newRoomCode() {
+          var code = "";
+          var bytes = new Uint8Array(12);
+          if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(bytes);
+          } else {
+            for (var i = 0; i < 12; i++) bytes[i] = Math.floor(Math.random() * 256);
+          }
+          for (var j = 0; j < 12; j++) code += ROOM_ALPHABET[bytes[j] % ROOM_ALPHABET.length];
+          return code;
+        }
+        function roomRowId(code) {
+          // cyrb53 string hash, offset so the result is never 0 or 1.
+          var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+          for (var i = 0, ch; i < code.length; i++) {
+            ch = code.charCodeAt(i);
+            h1 = Math.imul(h1 ^ ch, 2654435761);
+            h2 = Math.imul(h2 ^ ch, 1597334677);
+          }
+          h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+          h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+          return 2 + ((h2 >>> 0) * 4294967296 + (h1 >>> 0)) % 2147483646;
+        }
+        // The sala view's own room: this computer's code, created on
+        // first open and reused from then on. Never read from the URL —
+        // a copied link opened elsewhere must not adopt this sala.
+        function ownRoomCode() {
+          var code = lsGet(ROOM_CODE_KEY);
+          if (!validRoomCode(code)) {
+            code = newRoomCode();
+            lsSet(ROOM_CODE_KEY, code);
+          }
+          return code;
+        }
+        // The room this open page is working with right now: the host's
+        // own code on the sala view; on the guest view, the code from
+        // the link/QR the guest arrived with.
+        var activeRoom = null;
+        function sbUrl() {
+          return SB_BASE + "?id=eq." + roomRowId(activeRoom);
+        }
+        function fetchWithTimeout(url, opts, ms) {
+          var ctrl = new AbortController();
+          var timer = setTimeout(function () { ctrl.abort(); }, ms);
+          var o = opts || {};
+          o.signal = ctrl.signal;
+          return fetch(url, o).then(function (r) { clearTimeout(timer); return r; },
+            function (err) { clearTimeout(timer); throw err; });
+        }
+
+        // ------------------------------------------------------------------
+        // Inline icons (stroke style, drawn for this page)
+        // ------------------------------------------------------------------
+        function icon(name) {
+          var paths = {
+            search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+            plus: '<path d="M12 5v14M5 12h14"/>',
+            check: '<path d="M20 6 9 17l-5-5"/>',
+            maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+            video: '<rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10.5 7-3.5v10l-7-3.5"/>',
+            videoOff: '<path d="M10.7 6H13a2 2 0 0 1 2 2v2.3l1 1V7l6-3.5v11"/><path d="M2 8.5A2 2 0 0 1 4 6.5h2"/><path d="M15 15v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.5"/><path d="m2 2 20 20"/>',
+            trash: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
+            eraser: '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>',
+            rotateCcw: '<path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5"/>',
+            listMusic: '<path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 13H3"/><path d="M12 9H3"/><path d="M12 5H3"/>',
+            music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+            smartphone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M12 18h.01"/>',
+            monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+            key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m11 12 9.5-9.5"/><path d="M15.5 7.5 19 11"/>'
+          };
+          if (name === "play") return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.3v15.4c0 .8.9 1.3 1.6.9l12-7.7c.6-.4.6-1.4 0-1.8l-12-7.7c-.7-.4-1.6.1-1.6.9Z"/></svg>';
+          if (name === "pause") return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.4"/></svg>';
+          if (name === "next") return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5.4v13.2c0 .8.9 1.3 1.6.9l9.4-6.6c.6-.4.6-1.3 0-1.7L6.6 4.5C5.9 4.1 5 4.6 5 5.4Z"/><rect x="17" y="4" width="2.6" height="16" rx="1.2"/></svg>';
+          if (name === "prev") return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 5.4v13.2c0 .8-.9 1.3-1.6.9l-9.4-6.6c-.6-.4-.6-1.3 0-1.7l9.4-6.7c.7-.4 1.6.1 1.6 1Z"/><rect x="4.4" y="4" width="2.6" height="16" rx="1.2"/></svg>';
+          return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || "") + "</svg>";
+        }
+        function eqBars(paused) {
+          return '<span class="eq' + (paused ? " paused" : "") + '" aria-hidden="true"><i></i><i></i><i></i></span>';
+        }
+        function thumbHtml(videoId, w, h) {
+          return '<img class="thumb" src="' + thumbUrl(videoId) + '" alt="" loading="lazy" width="' + w + '" height="' + h + '" style="width:' + w + "px;height:" + h + 'px" onerror="this.outerHTML=window.__thumbFallback(' + w + "," + h + ')">';
+        }
+        window.__thumbFallback = function (w, h) {
+          return '<span class="thumb thumb-fallback" style="width:' + w + "px;height:" + h + 'px">' + icon("music") + "</span>";
+        };
+        function metaLine(item) {
+          var parts = [];
+          if (item.channel) parts.push(esc(item.channel));
+          if (item.duration) parts.push(esc(item.duration));
+          if (item.by) parts.push("pedida por " + esc(item.by));
+          return parts.join(" · ");
+        }
+
+        // ------------------------------------------------------------------
+        // Per-room queue store (Supabase REST, one row per sala)
+        // Doc shape: { v, now: item|null, next: [item], hist: [item], ts,
+        //              pin?: "1234", room: "<room code>" }
+        // item: { id, videoId, title, channel, duration, by }
+        // "pin" is the guest key the host assigns from the sala view; it
+        // lives in the room's doc so every guest phone in that sala
+        // checks against the same current key. When the doc has no pin
+        // yet, GUEST_PIN applies. "room" echoes the room code so a row
+        // can never be mistaken for another sala's.
+        // ------------------------------------------------------------------
+        var store = {
+          doc: null,
+          loaded: false,
+          online: false,
+          failures: 0,
+          writeChain: Promise.resolve(),
+          writing: 0
+        };
+
+        function emptyDoc() { return { v: 0, now: null, next: [], hist: [], ts: 0 }; }
+        function validDoc(d) {
+          return d && typeof d === "object" && typeof d.v === "number" &&
+            Array.isArray(d.next) && Array.isArray(d.hist) &&
+            (d.now === null || (d.now && typeof d.now === "object"));
+        }
+        function sbHeaders(extra) {
+          var h = {
+            "apikey": SB_KEY,
+            "Authorization": "Bearer " + SB_KEY
+          };
+          if (extra) { for (var k in extra) h[k] = extra[k]; }
+          return h;
+        }
+        function fetchDocOnce() {
+          // Supabase REST (PostgREST) returns the row as a one-element
+          // array: [{"doc": {...}}]. An empty array means this sala's
+          // row is not there yet, which is just an empty queue.
+          return fetchWithTimeout(sbUrl() + "&select=doc", { headers: sbHeaders(), cache: "no-store" }, DOC_TIMEOUT_MS)
+            .then(function (r) {
+              if (!r.ok) throw new Error("HTTP " + r.status);
+              return r.json();
+            })
+            .then(function (rows) {
+              if (!Array.isArray(rows) || rows.length === 0) return emptyDoc();
+              var parsed = rows[0] && rows[0].doc;
+              if (!validDoc(parsed)) throw new Error("Documento inválido");
+              // A row whose doc names a different sala is not ours to
+              // show or touch (paranoia against a hash collision).
+              if (typeof parsed.room === "string" && parsed.room !== activeRoom) return emptyDoc();
+              return parsed;
+            });
+        }
+        function fetchDoc() {
+          // One automatic retry: a single dropped read (a brief network
+          // hiccup) must not leave the page stuck.
+          return fetchDocOnce().catch(function () {
+            return new Promise(function (resolve) { setTimeout(resolve, 1200); })
+              .then(fetchDocOnce);
+          });
+        }
+        function editDoc(doc) {
+          // Upsert of this sala's own row: POST with
+          // resolution=merge-duplicates creates the row the first time
+          // this sala saves anything and updates just its doc after
+          // that. The row id comes from this computer's room code, so
+          // the write can only ever land in this sala's row.
+          // return=minimal keeps the response empty.
+          doc.room = activeRoom;
+          return fetchWithTimeout(SB_BASE + "?on_conflict=id", {
+            method: "POST",
+            headers: sbHeaders({ "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=minimal" }),
+            body: JSON.stringify({ id: roomRowId(activeRoom), doc: doc })
+          }, DOC_TIMEOUT_MS)
+            .then(function (r) { if (!r.ok) throw new Error("No se pudo guardar"); return r; });
+        }
+        // Serialized read-modify-write. mutator(freshDoc) returns the new doc,
+        // or null to skip the write. Resolves with the applied doc (or the
+        // fresh doc when skipped).
+        function mutate(mutator) {
+          var run = function () {
+            store.writing++;
+            return fetchDoc()
+              .then(function (fresh) {
+                var nd = mutator(clone(fresh));
+                if (!nd) { applyDoc(fresh); return fresh; }
+                nd.v = fresh.v + 1;
+                nd.ts = Date.now();
+                return editDoc(nd).then(function () { applyDoc(nd); return nd; });
+              })
+              .then(function (d) { store.writing--; return d; },
+                function (err) { store.writing--; throw err; });
+          };
+          var p = store.writeChain.then(run, run);
+          store.writeChain = p.then(function () {}, function () {});
+          return p;
+        }
+        function applyDoc(doc) {
+          var changed = !store.doc || store.doc.v !== doc.v;
+          store.doc = doc;
+          store.loaded = true;
+          store.online = true;
+          store.failures = 0;
+          if (changed) renderDynamic();
+          else renderConnNotes();
+        }
+        function pollOnce() {
+          if (!activeRoom) return; // no sala joined yet: nothing to read
+          if (store.writing > 0) return; // a write already brings fresh state
+          fetchDoc().then(function (doc) { applyDoc(doc); },
+            function () {
+              store.online = false;
+              store.failures++;
+              renderConnNotes();
+              if (!store.loaded) renderDynamic();
+            });
+        }
+        setInterval(pollOnce, POLL_MS);
+
+        // Keep-alive: the free Supabase project pauses after about a week
+        // with no API activity, which would take the shared queue down
+        // between gatherings. While this page is open, a light read every
+        // few minutes (on top of the regular polling) counts as activity
+        // and keeps the project awake, so the queue is ready whenever the
+        // sala computer is on.
+        var KEEPALIVE_MS = 5 * 60 * 1000;
+        function keepAlivePing() {
+          if (!activeRoom) return;
+          fetchWithTimeout(sbUrl() + "&select=id", { headers: sbHeaders(), cache: "no-store" }, DOC_TIMEOUT_MS)
+            .catch(function () { /* the regular poll reports real outages */ });
+        }
+        setInterval(keepAlivePing, KEEPALIVE_MS);
+
+        // The guest key currently in force: the one stored in the shared
+        // doc, or the built-in default until the host assigns one.
+        function currentPin() {
+          var p = store.doc && store.doc.pin;
+          return (typeof p === "string" && /^\d{4}$/.test(p)) ? p : GUEST_PIN;
+        }
+        function opSetPin(pin) {
+          return mutate(function (doc) {
+            if (doc.pin === pin) return null;
+            doc.pin = pin;
+            return doc;
+          });
+        }
+
+        // Queue operations (shared semantics for both views)
+        function opAdd(item) {
+          // Duplicates are allowed on purpose: a song can be requested
+          // again even while it is playing, already queued, or in the
+          // history. Each request is its own entry (unique id), so the
+          // new copy always lands in "next" when something is playing.
+          return mutate(function (doc) {
+            if (!doc.now) doc.now = item; else doc.next.push(item);
+            return doc;
+          });
+        }
+        function opNext() {
+          return mutate(function (doc) {
+            if (!doc.now && doc.next.length === 0) return null;
+            if (doc.now) { doc.hist.unshift(doc.now); doc.hist = doc.hist.slice(0, 8); }
+            doc.now = doc.next.length ? doc.next.shift() : null;
+            return doc;
+          });
+        }
+        function opPrev() {
+          return mutate(function (doc) {
+            if (doc.hist.length === 0) return null;
+            var prev = doc.hist.shift();
+            if (doc.now) doc.next.unshift(doc.now);
+            doc.now = prev;
+            return doc;
+          });
+        }
+        function opRemove(id) {
+          return mutate(function (doc) {
+            if (doc.now && doc.now.id === id) {
+              doc.now = doc.next.length ? doc.next.shift() : null;
+              return doc;
+            }
+            var before = doc.next.length + doc.hist.length;
+            doc.next = doc.next.filter(function (x) { return x.id !== id; });
+            doc.hist = doc.hist.filter(function (x) { return x.id !== id; });
+            return (doc.next.length + doc.hist.length) !== before ? doc : null;
+          });
+        }
+        function opPlayItem(id) {
+          return mutate(function (doc) {
+            var target = null;
+            doc.next = doc.next.filter(function (x) { if (x.id === id) { target = x; return false; } return true; });
+            if (!target) {
+              doc.hist = doc.hist.filter(function (x) { if (x.id === id) { target = x; return false; } return true; });
+            }
+            if (!target) return null;
+            if (doc.now && doc.now.id !== id) { doc.hist.unshift(doc.now); doc.hist = doc.hist.slice(0, 8); }
+            doc.now = target;
+            return doc;
+          });
+        }
+        function opClearHistory() {
+          return mutate(function (doc) { if (doc.hist.length === 0) return null; doc.hist = []; return doc; });
+        }
+        function opClearAll() {
+          return mutate(function (doc) {
+            if (!doc.now && doc.next.length === 0 && doc.hist.length === 0) return null;
+            doc.now = null; doc.next = []; doc.hist = [];
+            return doc;
+          });
+        }
+
+        // ------------------------------------------------------------------
+        // YouTube lookup, no API key anywhere. A pasted video link is
+        // resolved through YouTube's own oEmbed endpoint (title +
+        // channel). A text search queries free keyless search APIs that
+        // return a real result list (Invidious-compatible instances
+        // first, a YouTube-Data-API-shaped mirror as last resort), and
+        // the results render as cards right here in the page — no
+        // embedded search player, which YouTube no longer serves.
+        // ------------------------------------------------------------------
+        function extractVideoId(text) {
+          var t = String(text || "").trim();
+          if (/^[A-Za-z0-9_-]{11}$/.test(t)) return t;
+          var m = t.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+          return m ? m[1] : null;
+        }
+        function fetchVideoInfo(videoId) {
+          var url = "https://www.youtube.com/oembed?url=" +
+            encodeURIComponent("https://www.youtube.com/watch?v=" + videoId) + "&format=json";
+          return fetchWithTimeout(url, {}, SEARCH_TIMEOUT_MS)
+            .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+            .then(function (j) {
+              return {
+                videoId: videoId,
+                title: j.title || "Video de YouTube",
+                channel: j.author_name || "",
+                duration: ""
+              };
+            });
+        }
+        function decodeEntities(s) {
+          var ta = document.createElement("textarea");
+          ta.innerHTML = String(s == null ? "" : s);
+          return ta.value;
+        }
+        function fmtDuration(totalSec) {
+          var sec = Math.round(Number(totalSec) || 0);
+          if (!sec) return "";
+          var h = Math.floor(sec / 3600);
+          var m = Math.floor((sec % 3600) / 60);
+          var s = sec % 60;
+          var mm = h > 0 && m < 10 ? "0" + m : String(m);
+          var ss = s < 10 ? "0" + s : String(s);
+          return (h > 0 ? h + ":" : "") + mm + ":" + ss;
+        }
+        // Invidious-shaped response: a JSON array of result objects.
+        function parseInvidiousSearch(json) {
+          if (!Array.isArray(json)) return [];
+          var out = [];
+          json.forEach(function (it) {
+            if (!it || it.type !== "video" || !it.videoId) return;
+            out.push({
+              videoId: it.videoId,
+              title: decodeEntities(it.title || "Video de YouTube"),
+              channel: decodeEntities(it.author || ""),
+              duration: fmtDuration(it.lengthSeconds)
+            });
+          });
+          return out.slice(0, 10);
+        }
+        // YouTube Data API-shaped response (lemnoslife noKey mirror).
+        function parseDataApiSearch(json) {
+          var items = json && Array.isArray(json.items) ? json.items : [];
+          var out = [];
+          items.forEach(function (it) {
+            var vid = it && it.id && (typeof it.id === "string" ? it.id : it.id.videoId);
+            var sn = (it && it.snippet) || {};
+            if (!vid) return;
+            out.push({
+              videoId: vid,
+              title: decodeEntities(sn.title || "Video de YouTube"),
+              channel: decodeEntities(sn.channelTitle || ""),
+              duration: ""
+            });
+          });
+          return out.slice(0, 10);
+        }
+        var SEARCH_SOURCES = [
+          {
+            url: function (q) { return "https://yt.chocolatemoo53.com/api/v1/search?q=" + encodeURIComponent(q) + "&type=video"; },
+            parse: parseInvidiousSearch
+          },
+          {
+            url: function (q) { return "https://inv.nadeko.net/api/v1/search?q=" + encodeURIComponent(q) + "&type=video"; },
+            parse: parseInvidiousSearch
+          },
+          {
+            url: function (q) { return "https://yt.lemnoslife.com/noKey/search?part=snippet&q=" + encodeURIComponent(q) + "&type=video&maxResults=10"; },
+            parse: parseDataApiSearch
+          }
+        ];
+        function searchVideos(query) {
+          // Try each source in order; the first one that answers with at
+          // least one video wins. Rejects only if every source fails.
+          var chain = Promise.reject(new Error("start"));
+          SEARCH_SOURCES.forEach(function (src) {
+            chain = chain.catch(function () {
+              return fetchWithTimeout(src.url(query), {}, SEARCH_TIMEOUT_MS)
+                .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+                .then(function (json) {
+                  var results = src.parse(json);
+                  if (!results.length) throw new Error("Sin resultados");
+                  return results;
+                });
+            });
+          });
+          return chain;
+        }
+
+        // ------------------------------------------------------------------
+        // Search panel (shared markup + behavior for both views)
+        // ------------------------------------------------------------------
+        function searchPanelHtml(prefix, big) {
+          return '<section class="search-panel' + (big ? " big" : "") + '" aria-label="Buscar canciones en YouTube">' +
+            '<form class="search-form" data-search-form="' + prefix + '">' +
+              '<div class="search-field">' + icon("search") +
+                '<input type="search" data-search-input="' + prefix + '" aria-label="Buscar una canción en YouTube" placeholder="Pega el enlace de un video o escribe tu búsqueda…" autocomplete="off" enterkeyhint="search">' +
+              "</div>" +
+              '<button type="submit" class="btn-accent" data-search-btn="' + prefix + '">Buscar</button>' +
+            "</form>" +
+            '<p class="form-error" data-search-error="' + prefix + '" role="alert" hidden></p>' +
+            '<div data-search-results="' + prefix + '"></div>' +
+          "</section>";
+        }
+
+        function wireSearchPanel(prefix, opts) {
+          var form = document.querySelector('[data-search-form="' + prefix + '"]');
+          if (!form) return;
+          var input = form.querySelector('[data-search-input="' + prefix + '"]');
+          var btn = form.querySelector('[data-search-btn="' + prefix + '"]');
+          var errEl = document.querySelector('[data-search-error="' + prefix + '"]');
+          var resultsEl = document.querySelector('[data-search-results="' + prefix + '"]');
+          var addedState = {}; // videoId -> "queued" | "playing" | "adding"
+
+          function setError(msg) {
+            if (!msg) { errEl.hidden = true; errEl.textContent = ""; return; }
+            errEl.hidden = false; errEl.textContent = msg;
+          }
+          function renderResults(results) {
+            if (!results.length) {
+              resultsEl.innerHTML = '<p class="dim" style="margin-top:16px">Sin resultados por ahora. Prueba con otro nombre o pega el enlace del video.</p>';
+              return;
+            }
+            var html = '<ul class="results">';
+            results.forEach(function (r) {
+              var st = addedState[r.videoId];
+              var action;
+              if (st === "playing" || st === "queued") {
+                action = '<span class="added-chip">' + icon("check") + (st === "playing" ? "¡Sonando!" : "En la fila") + "</span>";
+              } else {
+                action = '<button type="button" class="btn-add" data-add="' + esc(r.videoId) + '"' + (st === "adding" ? " disabled" : "") + ">" +
+                  icon("plus") + (st === "adding" ? "Agregando…" : "Agregar") + "</button>";
+              }
+              html += '<li class="result-card">' + thumbHtml(r.videoId, 80, 56) +
+                '<div class="meta"><p class="t font-display" style="margin:0">' + esc(r.title) + "</p>" +
+                '<p class="s" style="margin:0">' + esc([r.channel, r.duration].filter(Boolean).join(" · ")) + "</p></div>" +
+                action + "</li>";
+            });
+            html += "</ul>";
+            resultsEl.innerHTML = html;
+            resultsEl.querySelectorAll("[data-add]").forEach(function (b) {
+              b.addEventListener("click", function () {
+                var vid = b.getAttribute("data-add");
+                var r = results.filter(function (x) { return x.videoId === vid; })[0];
+                if (r) doAdd(r);
+              });
+            });
+          }
+          function waitMs(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+          function doAdd(r) {
+            addedState[r.videoId] = "adding";
+            renderResults(lastResults);
+            var item = {
+              id: uid(), videoId: r.videoId, title: r.title,
+              channel: r.channel, duration: r.duration, by: opts.getAddedBy()
+            };
+            function stateIn(doc) {
+              if (!doc) return null;
+              if (doc.now && doc.now.id === item.id) return "playing";
+              return doc.next.some(function (x) { return x.id === item.id; }) ? "queued" : null;
+            }
+            // The add only counts when the song is really in the shared
+            // doc, not just in this page's local copy. With several phones
+            // adding at once, one write can overwrite another a moment
+            // later and silently drop the song; and a write whose answer
+            // got lost may still have landed. So every attempt ends by
+            // re-reading the shared doc: if the song is there, done; if
+            // not, it is added again with the same entry id (so a write
+            // that did land is never duplicated). The red error only
+            // shows after every attempt fails.
+            function confirmOrRetry(attemptsLeft) {
+              return fetchDoc().then(function (fresh) {
+                var st = stateIn(fresh);
+                if (st) { applyDoc(fresh); return st; }
+                if (attemptsLeft <= 0) return null;
+                return attempt(attemptsLeft - 1);
+              }, function () {
+                if (attemptsLeft <= 0) return null;
+                return waitMs(900).then(function () { return attempt(attemptsLeft - 1); });
+              });
+            }
+            function attempt(attemptsLeft) {
+              return opAdd(item).then(function () {
+                // Brief pause before confirming, so a simultaneous write
+                // from another phone has time to land and be seen.
+                return waitMs(600).then(function () { return confirmOrRetry(attemptsLeft); });
+              }, function () {
+                return confirmOrRetry(attemptsLeft);
+              });
+            }
+            attempt(3).then(function (st) {
+              if (st) {
+                addedState[r.videoId] = st;
+                setError(null);
+              } else {
+                delete addedState[r.videoId];
+                setError("No se pudo agregar la canción. Revisa tu conexión e intenta de nuevo.");
+              }
+              renderResults(lastResults);
+            });
+          }
+          var lastResults = [];
+          form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var q = input.value.trim();
+            var vid = extractVideoId(q);
+            if (vid) {
+              setError(null);
+              btn.disabled = true;
+              btn.textContent = "Buscando…";
+              fetchVideoInfo(vid).then(function (info) {
+                lastResults = [info];
+                btn.disabled = false;
+                btn.textContent = "Buscar";
+                renderResults(lastResults);
+              }, function () {
+                btn.disabled = false;
+                btn.textContent = "Buscar";
+                setError("YouTube no encontró ese video. Revisa el enlace e intenta de nuevo.");
+              });
+              return;
+            }
+            if (q.length < 2) { setError("Escribe el nombre de la canción o pega el enlace de un video de YouTube."); return; }
+            // Real in-page search against the keyless APIs: the results
+            // render below as cards with an Agregar button each.
+            setError(null);
+            btn.disabled = true;
+            btn.textContent = "Buscando…";
+            resultsEl.innerHTML = '<p class="dim" style="margin-top:16px">Buscando en YouTube…</p>';
+            searchVideos(q).then(function (results) {
+              lastResults = results;
+              btn.disabled = false;
+              btn.textContent = "Buscar";
+              renderResults(lastResults);
+            }, function () {
+              lastResults = [];
+              btn.disabled = false;
+              btn.textContent = "Buscar";
+              resultsEl.innerHTML = "";
+              setError("No se pudo buscar en este momento. Revisa tu conexión e intenta de nuevo; también puedes pegar el enlace del video.");
+            });
+          });
+        }
+
+        // ------------------------------------------------------------------
+        // YouTube player (host view only)
+        // ------------------------------------------------------------------
+        var ytApiPromise = null;
+        function loadYouTubeApi() {
+          if (ytApiPromise) return ytApiPromise;
+          ytApiPromise = new Promise(function (resolve) {
+            if (window.YT && window.YT.Player) { resolve(window.YT); return; }
+            var prev = window.onYouTubeIframeAPIReady;
+            window.onYouTubeIframeAPIReady = function () {
+              if (prev) prev();
+              if (window.YT) resolve(window.YT);
+            };
+            var s = document.createElement("script");
+            s.src = "https://www.youtube.com/iframe_api";
+            s.async = true;
+            document.head.appendChild(s);
+          });
+          return ytApiPromise;
+        }
+
+        var player = {
+          yt: null, ready: false, playing: false,
+          loadedEntryId: null, audioOnly: false, mounted: false
+        };
+
+        function mountPlayer() {
+          var mount = document.getElementById("ytMount");
+          if (!mount || player.mounted) return;
+          player.mounted = true;
+          var target = document.createElement("div");
+          target.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+          mount.appendChild(target);
+          loadYouTubeApi().then(function (YT) {
+            if (!player.mounted) return;
+            player.yt = new YT.Player(target, {
+              width: "100%", height: "100%",
+              playerVars: { rel: 0, playsinline: 1 },
+              events: {
+                onReady: function () {
+                  player.ready = true;
+                  syncPlayer();
+                },
+                onStateChange: function (ev) {
+                  if (ev.data === 0) { // ended
+                    player.playing = false;
+                    opNext().catch(function () {});
+                  }
+                  if (ev.data === 1) player.playing = true;
+                  if (ev.data === 2) player.playing = false;
+                  updatePlayBtn();
+                }
+              }
+            });
+          });
+        }
+        function destroyPlayer() {
+          if (player.yt) { try { player.yt.destroy(); } catch (e) {} }
+          player.yt = null; player.ready = false; player.playing = false;
+          player.loadedEntryId = null; player.mounted = false;
+        }
+        function syncPlayer() {
+          if (route !== "sala") return;
+          if (!salaUnlocked) return;
+          var doc = store.doc;
+          var now = doc ? doc.now : null;
+          var emptyOverlay = document.getElementById("emptyOverlay");
+          var audioOverlay = document.getElementById("audioOverlay");
+          if (emptyOverlay) {
+            if (!store.loaded) {
+              emptyOverlay.style.display = "flex";
+              var et = document.getElementById("emptyTitle");
+              var es = document.getElementById("emptySub");
+              if (store.failures > 0) {
+                if (et) et.textContent = "Sin conexión con la fila compartida";
+                if (es) es.textContent = "Reintentando automáticamente… en cuanto vuelva la conexión, la fila aparece sola.";
+              } else {
+                if (et) et.textContent = "Cargando la fila…";
+                if (es) es.textContent = "Un momento.";
+              }
+            } else if (!now) {
+              emptyOverlay.style.display = "flex";
+              var et2 = document.getElementById("emptyTitle");
+              var es2 = document.getElementById("emptySub");
+              if (et2) et2.textContent = "La fila está vacía";
+              if (es2) es2.textContent = "Busca una canción aquí abajo o dile a tus invitados que la agreguen desde su celular.";
+            } else {
+              emptyOverlay.style.display = "none";
+            }
+          }
+          if (audioOverlay) {
+            audioOverlay.style.display = player.audioOnly && now ? "flex" : "none";
+            if (now) {
+              var t = audioOverlay.querySelector(".t");
+              if (t) t.textContent = now.title;
+            }
+          }
+          if (!now) {
+            if (player.loadedEntryId && player.yt && player.ready) {
+              try { player.yt.stopVideo(); } catch (e) {}
+            }
+            player.loadedEntryId = null;
+            return;
+          }
+          if (player.loadedEntryId !== now.id) {
+            player.loadedEntryId = now.id;
+            if (player.yt && player.ready) {
+              try { player.yt.loadVideoById(now.videoId); } catch (e) {}
+            }
+          }
+        }
+        function updatePlayBtn() {
+          var b = document.getElementById("btnPlayPause");
+          if (!b) return;
+          b.innerHTML = icon(player.playing ? "pause" : "play");
+          b.setAttribute("aria-label", player.playing ? "Pausar" : "Reproducir");
+        }
+
+        // ------------------------------------------------------------------
+        // Sala private access: code sent by the sala-login function.
+        // The page never shows or stores any address; it only asks for
+        // the 6-digit code. A successful check is remembered in this
+        // browser so the code is not asked on every reload.
+        // ------------------------------------------------------------------
+        var salaUnlocked = lsGet(SALA_AUTH_KEY) === "1";
+        var salaCodeRequested = false;
+        var salaSending = false;
+        var salaVerifying = false;
+
+        function salaLoginCall(payload) {
+          return fetchWithTimeout(SALA_LOGIN_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          }, DOC_TIMEOUT_MS).then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+          });
+        }
+        function setSalaStatus(msg) {
+          var el = document.getElementById("salaStatus");
+          if (el) el.textContent = msg || "";
+        }
+        function setSalaError(msg) {
+          var el = document.getElementById("salaError");
+          if (!el) return;
+          if (!msg) { el.hidden = true; el.textContent = ""; return; }
+          el.hidden = false; el.textContent = msg;
+        }
+        function requestSalaCode() {
+          if (salaSending) return;
+          salaSending = true;
+          setSalaError(null);
+          setSalaStatus("Enviando código…");
+          var btn = document.getElementById("salaResend");
+          if (btn) { btn.disabled = true; btn.textContent = "Enviando…"; }
+          salaLoginCall({ action: "request-code" }).then(function (res) {
+            salaSending = false;
+            if (res && res.sent) {
+              salaCodeRequested = true;
+              setSalaStatus("Se envió un código. Escríbelo aquí para entrar.");
+            } else {
+              setSalaStatus("");
+              setSalaError("No se pudo enviar el código. Toca «Pedir otro código» para intentarlo de nuevo.");
+            }
+            var b2 = document.getElementById("salaResend");
+            if (b2) { b2.disabled = false; b2.textContent = "Pedir otro código"; }
+          }, function () {
+            salaSending = false;
+            setSalaStatus("");
+            setSalaError("No se pudo enviar el código. Revisa tu conexión y toca «Pedir otro código».");
+            var b2 = document.getElementById("salaResend");
+            if (b2) { b2.disabled = false; b2.textContent = "Pedir otro código"; }
+          });
+        }
+        function renderSalaGate() {
+          destroyPlayer();
+          var app = document.getElementById("app");
+          app.innerHTML =
+          '<div class="pin-wrap">' +
+            icon("key") +
+            '<h2 class="font-display">Acceso a la sala</h2>' +
+            '<p class="lede">Escribe el código de 6 dígitos para desbloquear los controles de la sala.</p>' +
+            '<p class="sala-status" id="salaStatus" aria-live="polite"></p>' +
+            '<form class="pin-form" id="salaForm">' +
+              '<input class="pin-input" id="salaCodeInput" aria-label="Código de acceso" placeholder="Código de 6 dígitos" inputmode="numeric" autocomplete="one-time-code" maxlength="6" enterkeyhint="go">' +
+              '<button type="submit" class="pin-submit" id="salaSubmit">Entrar a la sala</button>' +
+            "</form>" +
+            '<p class="form-error" id="salaError" role="alert" hidden></p>' +
+            '<button type="button" class="sala-resend" id="salaResend">Pedir otro código</button>' +
+          "</div>";
+          document.getElementById("salaResend").addEventListener("click", function () { requestSalaCode(); });
+          document.getElementById("salaForm").addEventListener("submit", function (e) {
+            e.preventDefault();
+            if (salaVerifying) return;
+            var code = document.getElementById("salaCodeInput").value.trim();
+            if (!/^\d{6}$/.test(code)) {
+              setSalaError("Escribe el código de 6 dígitos completo.");
+              return;
+            }
+            salaVerifying = true;
+            setSalaError(null);
+            var submitBtn = document.getElementById("salaSubmit");
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Verificando…";
+            salaLoginCall({ action: "verify-code", code: code }).then(function (res) {
+              salaVerifying = false;
+              if (res && res.ok) {
+                lsSet(SALA_AUTH_KEY, "1");
+                salaUnlocked = true;
+                renderHost();
+                pollOnce();
+              } else {
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Entrar a la sala";
+                setSalaError("Código incorrecto o vencido. Escríbelo de nuevo o pide otro código.");
+              }
+            }, function () {
+              salaVerifying = false;
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Entrar a la sala";
+              setSalaError("No se pudo verificar el código. Revisa tu conexión e intenta de nuevo.");
+            });
+          });
+          if (!salaCodeRequested && !salaSending) {
+            requestSalaCode();
+          } else if (salaCodeRequested) {
+            setSalaStatus("Escribe el código de 6 dígitos para entrar.");
+          }
+          var input = document.getElementById("salaCodeInput");
+          if (input) input.focus();
+        }
+
+        // ------------------------------------------------------------------
+        // Host view (living-room computer): player + full control + queue
+        // ------------------------------------------------------------------
+        var confirmClear = false;
+
+        // QR for the guest view: this page's own address with the
+        // #/invitados route AND this sala's room code, drawn by the
+        // qrcodejs library loaded in the head. The code in the link is
+        // what puts the guest's phone in this sala and no other. If the
+        // library could not load, the address itself is shown as text
+        // so the bar never renders empty.
+        function guestUrl() {
+          return window.location.href.split("#")[0] + "#/invitados?sala=" + ownRoomCode();
+        }
+        // The room code a guest link carries, if it carries a valid one.
+        function roomFromHash() {
+          var m = window.location.hash.match(/[?&]sala=([a-z2-9]{12})(?![a-z2-9])/);
+          return m && validRoomCode(m[1]) ? m[1] : null;
+        }
+        var qrTries = 0;
+        function renderQr() {
+          var box = document.getElementById("qrBox");
+          if (!box) return;
+          if (window.QRCode) {
+            box.innerHTML = "";
+            try {
+              new window.QRCode(box, {
+                text: guestUrl(), width: 132, height: 132,
+                correctLevel: window.QRCode.CorrectLevel.M
+              });
+              return;
+            } catch (e) { /* fall through to the text fallback */ }
+          } else if (qrTries < 20) {
+            // The library may still be on its way; retry briefly.
+            qrTries++;
+            setTimeout(renderQr, 500);
+          }
+          box.innerHTML = '<span class="qr-fallback">' + esc(guestUrl()) + "</span>";
+        }
+
+        function renderHost() {
+          if (!salaUnlocked) { renderSalaGate(); return; }
+          var app = document.getElementById("app");
+          app.innerHTML =
+          '<div class="wrap">' +
+            '<p class="conn-note" data-conn-note role="alert"></p>' +
+            '<div class="guest-bar">' +
+              '<div class="qr-box" id="qrBox" role="img" aria-label="Código QR que abre la vista de invitados"></div>' +
+              '<div class="bar-text">' +
+                '<p><strong>Invitados:</strong> que se paren y escaneen el código QR con su celular. Abre la vista de invitados de <strong>esta sala</strong> (código <code id="roomCodeNow"></code>), donde solo pueden buscar y agregar canciones a tu fila, y primero les pide la clave <code id="guestPinNow">0000</code>. Cada computador tiene su propio código y su propia fila: una copia de esta página en otro computador crea su sala aparte y no puede ver ni tocar la tuya.</p>' +
+                '<form class="pin-assign" id="pinAssignForm">' +
+                  '<input id="pinAssignInput" aria-label="Nueva clave de invitados: 4 números" placeholder="0000" inputmode="numeric" autocomplete="off" maxlength="4" enterkeyhint="done">' +
+                  '<button type="submit" class="btn-assign" id="pinAssignBtn">Asignar clave</button>' +
+                "</form>" +
+                '<p class="pin-assign-msg" id="pinAssignMsg" aria-live="polite"></p>' +
+              "</div>" +
+              '<a class="chip-link" id="guestViewLink" href="#/invitados">' + icon("smartphone") + "Ver vista de invitados</a>" +
+              '<span class="chip-here">' + icon("monitor") + "Estás en el computador de la sala</span>" +
+            "</div>" +
+            '<div class="host-grid">' +
+              '<div class="host-main">' +
+                "<div>" +
+                  '<div class="player-box" id="playerBox">' +
+                    '<div class="player-ratio">' +
+                      '<div id="ytMount"></div>' +
+                      '<div class="player-overlay" id="audioOverlay" style="display:none">' +
+                        eqBars(false) +
+                        '<span class="big-note">' + icon("music") + "</span>" +
+                        '<p class="t font-display" style="margin:0">Solo sonido</p>' +
+                        '<p class="s">El video está oculto; la música sigue sonando.</p>' +
+                      "</div>" +
+                      '<div class="player-overlay" id="emptyOverlay" style="background:#000;color:var(--text)">' +
+                        '<span class="big-note">' + icon("music") + "</span>" +
+                        '<p class="t font-display" id="emptyTitle" style="margin:0">Cargando la fila…</p>' +
+                        '<p class="s" id="emptySub">Un momento.</p>' +
+                      "</div>" +
+                    "</div>" +
+                    '<div class="control-bar">' +
+                      '<button type="button" class="ctl" id="btnPrev" aria-label="Canción anterior">' + icon("prev") + "</button>" +
+                      '<button type="button" class="ctl ctl-main" id="btnPlayPause" aria-label="Reproducir">' + icon("play") + "</button>" +
+                      '<button type="button" class="ctl" id="btnNext" aria-label="Siguiente canción">' + icon("next") + "</button>" +
+                      '<span class="ctl-sep"></span>' +
+                      '<button type="button" class="ctl" id="btnAudioOnly" aria-label="Quitar el video, solo sonido">' + icon("videoOff") + "</button>" +
+                      '<button type="button" class="ctl" id="btnFull" aria-label="Maximizar el video">' + icon("maximize") + "</button>" +
+                    "</div>" +
+                  "</div>" +
+                  '<div class="now-info">' +
+                    '<span class="now-tag" id="nowTag" style="display:none"><span class="live-dot"></span>Suena ahora</span>' +
+                    '<div style="min-width:0">' +
+                      '<h2 class="font-display" id="nowTitle">Nada por ahora</h2>' +
+                      '<p class="meta" id="nowMeta"></p>' +
+                    "</div>" +
+                  "</div>" +
+                  '<p class="tip">Consejo: la primera canción de la noche puede pedirte que toques reproducir una vez; después la fila avanza sola.</p>' +
+                "</div>" +
+                "<div>" +
+                  '<h3 class="section-title font-display">' + icon("search") + "Agregar desde este computador</h3>" +
+                  searchPanelHtml("host", false) +
+                "</div>" +
+              "</div>" +
+              '<aside class="queue-panel" aria-label="Lista de canciones agendadas">' +
+                '<h3 class="font-display">' + icon("listMusic") + 'Siguen en la fila <span class="count-badge" id="queueCount">0</span></h3>' +
+                '<div id="queueBody"></div>' +
+                '<div id="historyWrap"></div>' +
+                '<div class="queue-foot" id="clearWrap"></div>' +
+              "</aside>" +
+            "</div>" +
+          "</div>";
+
+          var gvl = document.getElementById("guestViewLink");
+          if (gvl) gvl.setAttribute("href", guestUrl());
+          var rcn = document.getElementById("roomCodeNow");
+          if (rcn) rcn.textContent = ownRoomCode();
+
+          mountPlayer();
+          renderQr();
+          wireSearchPanel("host", { getAddedBy: function () { return ""; } });
+
+          document.getElementById("pinAssignForm").addEventListener("submit", function (e) {
+            e.preventDefault();
+            var input = document.getElementById("pinAssignInput");
+            var msg = document.getElementById("pinAssignMsg");
+            var btn = document.getElementById("pinAssignBtn");
+            var val = input.value.trim();
+            function say(text, isError) {
+              msg.textContent = text;
+              msg.className = "pin-assign-msg" + (isError ? " danger-text" : " ok-text");
+            }
+            if (!/^\d{4}$/.test(val)) {
+              say("La clave son 4 números. Escribe los 4 y toca «Asignar clave».", true);
+              input.focus();
+              return;
+            }
+            btn.disabled = true;
+            btn.textContent = "Guardando…";
+            opSetPin(val).then(function () {
+              btn.disabled = false;
+              btn.textContent = "Asignar clave";
+              input.value = "";
+              // This computer keeps its own guest-view access too.
+              lsSet("jukebox-clave", val);
+              say("Clave asignada. Desde ahora tus invitados entran con " + val + ".", false);
+              updateHostDynamic();
+            }, function () {
+              btn.disabled = false;
+              btn.textContent = "Asignar clave";
+              say("No se pudo guardar la clave. Revisa la conexión e intenta de nuevo.", true);
+            });
+          });
+
+          document.getElementById("btnPlayPause").addEventListener("click", function () {
+            if (!player.yt || !player.ready) return;
+            try {
+              if (player.playing) player.yt.pauseVideo(); else player.yt.playVideo();
+            } catch (e) {}
+          });
+          document.getElementById("btnNext").addEventListener("click", function () { opNext().catch(function () {}); });
+          document.getElementById("btnPrev").addEventListener("click", function () { opPrev().catch(function () {}); });
+          document.getElementById("btnAudioOnly").addEventListener("click", function () {
+            player.audioOnly = !player.audioOnly;
+            this.innerHTML = icon(player.audioOnly ? "video" : "videoOff");
+            this.setAttribute("aria-label", player.audioOnly ? "Mostrar el video" : "Quitar el video, solo sonido");
+            syncPlayer();
+          });
+          document.getElementById("btnFull").addEventListener("click", function () {
+            var box = document.getElementById("playerBox");
+            if (box && box.requestFullscreen) box.requestFullscreen().catch(function () {});
+          });
+          renderDynamic();
+        }
+
+        function queueItemHtml(item, i) {
+          return '<li class="queue-item">' +
+            '<span class="num font-display">' + (i + 1) + "</span>" +
+            thumbHtml(item.videoId, 72, 48) +
+            '<div class="meta"><p class="t" style="margin:0">' + esc(item.title) + '</p><p class="s">' + metaLine(item) + "</p></div>" +
+            '<button type="button" class="icon-btn play-now" data-play-item="' + esc(item.id) + '" aria-label="Reproducir ahora: ' + esc(item.title) + '">' + icon("play") + "</button>" +
+            '<button type="button" class="icon-btn remove" data-remove-item="' + esc(item.id) + '" aria-label="Eliminar de la fila: ' + esc(item.title) + '">' + icon("trash") + "</button>" +
+          "</li>";
+        }
+        function histItemHtml(item) {
+          return '<li class="hist-item">' +
+            thumbHtml(item.videoId, 64, 40) +
+            '<div class="meta"><p class="t">' + esc(item.title) + '</p><p class="s">' + metaLine(item) + "</p></div>" +
+            '<button type="button" class="icon-btn" data-play-item="' + esc(item.id) + '" aria-label="Volver a poner: ' + esc(item.title) + '">' + icon("rotateCcw") + "</button>" +
+            '<button type="button" class="icon-btn remove" data-remove-item="' + esc(item.id) + '" aria-label="Eliminar del historial: ' + esc(item.title) + '">' + icon("trash") + "</button>" +
+          "</li>";
+        }
+        function bindQueueButtons(root) {
+          root.querySelectorAll("[data-play-item]").forEach(function (b) {
+            b.addEventListener("click", function () { opPlayItem(b.getAttribute("data-play-item")).catch(function () {}); });
+          });
+          root.querySelectorAll("[data-remove-item]").forEach(function (b) {
+            b.addEventListener("click", function () { opRemove(b.getAttribute("data-remove-item")).catch(function () {}); });
+          });
+        }
+
+        function updateHostDynamic() {
+          var doc = store.doc || emptyDoc();
+          var nowTitle = document.getElementById("nowTitle");
+          if (!nowTitle) return;
+          var pinNow = document.getElementById("guestPinNow");
+          if (pinNow) pinNow.textContent = currentPin();
+          var roomNow = document.getElementById("roomCodeNow");
+          if (roomNow) roomNow.textContent = ownRoomCode();
+          nowTitle.textContent = doc.now ? doc.now.title
+            : store.loaded ? "Nada por ahora"
+            : store.failures > 0 ? "Sin conexión con la fila compartida"
+            : "Cargando la fila…";
+          var nowTag = document.getElementById("nowTag");
+          if (nowTag) nowTag.style.display = doc.now ? "flex" : "none";
+          document.getElementById("nowMeta").innerHTML = doc.now ? metaLine(doc.now) : "";
+          document.getElementById("queueCount").textContent = String(doc.next.length);
+
+          var body = document.getElementById("queueBody");
+          if (!store.loaded) {
+            body.innerHTML = store.failures > 0
+              ? '<p class="dim" style="margin-top:16px">No se pudo conectar con la fila compartida. Reintentando automáticamente…</p>'
+              : '<p class="dim" style="margin-top:16px">Cargando…</p>';
+          } else if (doc.next.length === 0) {
+            body.innerHTML = '<p class="dim" style="margin-top:16px">No hay canciones en espera. Las que agreguen tus invitados desde su celular aparecen aquí solas.</p>';
+          } else {
+            body.innerHTML = '<ol class="queue-list">' + doc.next.map(queueItemHtml).join("") + "</ol>";
+            bindQueueButtons(body);
+          }
+
+          var hw = document.getElementById("historyWrap");
+          if (store.loaded && doc.hist.length > 0) {
+            hw.innerHTML = '<div class="hist-head"><h4 class="font-display">Ya sonaron</h4>' +
+              '<button type="button" class="btn-clean" id="btnClearHist">' + icon("eraser") + "Limpiar</button></div>" +
+              '<ul class="hist-list">' + doc.hist.map(histItemHtml).join("") + "</ul>";
+            bindQueueButtons(hw);
+            document.getElementById("btnClearHist").addEventListener("click", function () { opClearHistory().catch(function () {}); });
+          } else {
+            hw.innerHTML = "";
+          }
+
+          var cw = document.getElementById("clearWrap");
+          cw.innerHTML = '<button type="button" class="btn-clear-all' + (confirmClear ? " confirm" : "") + '" id="btnClearAll">' +
+            (confirmClear ? "¿Seguro? Toca de nuevo para vaciar toda la fila" : "Vaciar toda la fila") + "</button>" +
+            (confirmClear ? '<button type="button" class="btn-cancel-clear" id="btnCancelClear">Cancelar</button>' : "");
+          document.getElementById("btnClearAll").addEventListener("click", function () {
+            if (confirmClear) {
+              confirmClear = false;
+              opClearAll().catch(function () {});
+            } else {
+              confirmClear = true;
+              updateHostDynamic();
+            }
+          });
+          var cancel = document.getElementById("btnCancelClear");
+          if (cancel) cancel.addEventListener("click", function () { confirmClear = false; updateHostDynamic(); });
+
+          var now = doc.now;
+          document.getElementById("btnNext").disabled = !now;
+          document.getElementById("btnPlayPause").disabled = !now;
+          document.getElementById("btnPrev").disabled = !(doc.hist.length > 0);
+          syncPlayer();
+          updatePlayBtn();
+        }
+
+        // ------------------------------------------------------------------
+        // Guest view (phones): PIN gate, big search, add only, read-only queue
+        // ------------------------------------------------------------------
+        var guestUnlocked = lsGet("jukebox-clave") === GUEST_PIN;
+
+        function renderGuest() {
+          // No room code in the link (and none remembered from a link
+          // opened before on this phone): there is no sala to join, and
+          // this page must not fall back to anybody else's queue.
+          if (!activeRoom) {
+            var appNone = document.getElementById("app");
+            appNone.innerHTML =
+            '<div class="pin-wrap">' +
+              icon("smartphone") +
+              '<h2 class="font-display">Falta el código de la sala</h2>' +
+              '<p class="lede">Este enlace no trae el código de ninguna sala, así que no hay fila a la que unirse. Escanea el código QR que se ve en el computador de la sala o abre el enlace de invitados de ese computador: ese enlace sí trae el código y te pone en la fila correcta.</p>' +
+            "</div>";
+            return;
+          }
+          // Once the room's doc is known, the remembered key only counts
+          // if it still matches the key the host has in force.
+          if (store.loaded) guestUnlocked = lsGet("jukebox-clave") === currentPin();
+          var app = document.getElementById("app");
+          if (!guestUnlocked) {
+            app.innerHTML =
+            '<div class="pin-wrap">' +
+              icon("key") +
+              '<h2 class="font-display">Esta fila es solo para invitados</h2>' +
+              '<p class="lede">Escribe la clave que te dio el anfitrión para poder buscar y agregar canciones a la fila de la sala.</p>' +
+              '<form class="pin-form" id="pinForm">' +
+                '<input class="pin-input" id="pinInput" aria-label="Clave de invitados" placeholder="Clave de invitados" inputmode="numeric" autocomplete="off" enterkeyhint="go">' +
+                '<button type="submit" class="pin-submit">Entrar</button>' +
+              "</form>" +
+              '<p class="form-error" id="pinError" role="alert" hidden></p>' +
+            "</div>";
+            document.getElementById("pinForm").addEventListener("submit", function (e) {
+              e.preventDefault();
+              var val = document.getElementById("pinInput").value.trim();
+              var err = document.getElementById("pinError");
+              if (val === currentPin()) {
+                lsSet("jukebox-clave", val);
+                guestUnlocked = true;
+                renderGuest();
+              } else {
+                err.hidden = false;
+                err.textContent = val ? "Esa no es la clave. Pídesela al anfitrión." : "Escribe la clave que te dio el anfitrión.";
+              }
+            });
+            return;
+          }
+
+          app.innerHTML =
+          '<div class="guest-wrap">' +
+            '<p class="conn-note" data-conn-note role="alert"></p>' +
+            '<h2 class="font-display">Pide tu canción</h2>' +
+            '<p class="lede">Busca como en YouTube: escribe el nombre, elige tu canción en los resultados y toca Agregar. Entra en la fila y suena en el computador de la sala, sin cortar la que está sonando. También puedes pegar el enlace de un video.</p>' +
+            '<label class="field-label" for="guestName">Tu nombre (opcional, para que sepan quién la pidió)</label>' +
+            '<input class="text-input" id="guestName" placeholder="Ej: Laura" autocomplete="off">' +
+            searchPanelHtml("guest", true) +
+            '<h3 class="section-title font-display" style="margin-top:32px">' + icon("listMusic") + "Lo que sigue</h3>" +
+            '<div id="guestNext"></div>' +
+            '<p class="dim" style="margin-top:24px;font-size:14px">Desde aquí solo puedes agregar. Pausar, saltar o quitar canciones se hace en el computador de la sala.</p>' +
+          "</div>" +
+          '<div class="now-bar"><div class="now-bar-inner" id="guestNowBar"></div></div>';
+
+          var nameInput = document.getElementById("guestName");
+          nameInput.value = lsGet("jukebox-nombre") || "";
+          nameInput.addEventListener("input", function () { lsSet("jukebox-nombre", nameInput.value); });
+          wireSearchPanel("guest", { getAddedBy: function () { return nameInput.value.trim(); } });
+          renderDynamic();
+        }
+
+        function updateGuestDynamic() {
+          var list = document.getElementById("guestNext");
+          if (!list) return;
+          var doc = store.doc || emptyDoc();
+          if (!store.loaded) {
+            list.innerHTML = store.failures > 0
+              ? '<p class="dim">No se pudo conectar con la fila compartida. Reintentando automáticamente…</p>'
+              : '<p class="dim">Cargando la fila…</p>';
+          } else if (doc.next.length === 0 && !doc.now) {
+            list.innerHTML = '<p class="dim">La fila está vacía. ¡Sé la primera persona en pedir una canción!</p>';
+          } else if (doc.next.length === 0) {
+            list.innerHTML = '<p class="dim">Nada en espera todavía. ¡Pide la siguiente!</p>';
+          } else {
+            list.innerHTML = '<ol class="guest-next">' + doc.next.map(function (item, i) {
+              return '<li class="queue-item"><span class="num font-display">' + (i + 1) + "</span>" +
+                thumbHtml(item.videoId, 72, 48) +
+                '<div class="meta"><p class="t" style="margin:0">' + esc(item.title) + '</p><p class="s">' + metaLine(item) + "</p></div></li>";
+            }).join("") + "</ol>";
+          }
+          var bar = document.getElementById("guestNowBar");
+          if (doc.now) {
+            bar.innerHTML = thumbHtml(doc.now.videoId, 72, 48) +
+              '<div class="meta"><p class="tag">' + eqBars(false) + ' Suena ahora</p>' +
+              '<p class="t">' + esc(doc.now.title) + '</p>' +
+              '<p class="s">' + metaLine(doc.now) + "</p></div>";
+          } else {
+            bar.innerHTML = icon("music") +
+              '<p class="dim" style="margin:0">Todavía no suena nada. ¡Pide la primera canción!</p>';
+          }
+        }
+
+        // ------------------------------------------------------------------
+        // Routing + dynamic rendering
+        // ------------------------------------------------------------------
+        var route = "sala";
+        function readRoute() {
+          return window.location.hash.indexOf("#/invitados") === 0 ? "invitados" : "sala";
+        }
+        function renderConnNotes() {
+          document.querySelectorAll("[data-conn-note]").forEach(function (el) {
+            el.textContent = !store.online && store.failures > 0
+              ? (store.loaded
+                  ? "Sin conexión con la fila compartida. Reintentando…"
+                  : "No se pudo conectar con la fila compartida. Reintentando…")
+              : "";
+          });
+        }
+        function renderDynamic() {
+          renderConnNotes();
+          if (route === "sala") { updateHostDynamic(); return; }
+          // Guest route: if the host changed the key, a phone that was
+          // let in with the old one goes back to the gate on its own.
+          if (store.loaded) {
+            var shouldBeIn = lsGet("jukebox-clave") === currentPin();
+            if (shouldBeIn !== guestUnlocked) {
+              guestUnlocked = shouldBeIn;
+              renderGuest();
+              return;
+            }
+          }
+          updateGuestDynamic();
+        }
+        // Point the store at the room this view belongs to. Switching
+        // rooms forgets the previous room's doc, so nothing from another
+        // sala can flash on screen or be written over by mistake.
+        function activateRoom(code) {
+          if (activeRoom === code) return;
+          activeRoom = code;
+          store.doc = null;
+          store.loaded = false;
+          store.online = false;
+          store.failures = 0;
+        }
+        function applyRoute() {
+          var r = readRoute();
+          // Which room this view works with: the sala view always uses
+          // this computer's own code; the guest view uses the code in
+          // the link just opened, or the one this phone remembers from
+          // the last guest link it opened.
+          var room;
+          if (r === "sala") {
+            room = ownRoomCode();
+          } else {
+            room = roomFromHash();
+            if (room) lsSet(GUEST_ROOM_KEY, room);
+            else room = lsGet(GUEST_ROOM_KEY);
+            if (!validRoomCode(room)) room = null;
+          }
+          var roomChanged = room !== activeRoom;
+          if (roomChanged) activateRoom(room);
+          if (r === route && !roomChanged && document.getElementById("app").children.length > 0) { renderDynamic(); return; }
+          route = r;
+          confirmClear = false;
+          if (route === "sala") { renderHost(); }
+          else { destroyPlayer(); renderGuest(); }
+          pollOnce();
+        }
+        window.addEventListener("hashchange", applyRoute);
+        applyRoute();
+        pollOnce();
+      })();
+    </script>
+  </body>
+</html>
